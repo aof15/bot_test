@@ -11,8 +11,14 @@ Este agente:
        - Tipo de reparaciones (carrocería, mecánica o ambas)
   4. Cuando un taller responde, extrae la información y actualiza la hoja
 
-USO:
+USO LOCAL (menú interactivo):
   python agent.py
+
+USO EN SERVIDOR (sin interacción, para cron/cloud):
+  python agent.py search    -- Busca talleres y los añade a la hoja
+  python agent.py email     -- Envía emails a todos los talleres con email
+  python agent.py monitor   -- Comprueba respuestas y actualiza la hoja
+  python agent.py all       -- Ejecuta los 3 pasos seguidos
 
 REQUISITOS PREVIOS:
   1. Ejecuta: pip install -r requirements.txt
@@ -26,6 +32,8 @@ import json
 import base64
 import time
 import re
+import logging
+import argparse
 from datetime import datetime
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -593,7 +601,24 @@ def step_3_monitor_replies(gmail, sheets, claude_client):
 
 
 # ===========================================================
-# MAIN MENU
+# LOGGING — writes to console AND to logs/agent.log on server
+# ===========================================================
+def setup_logging():
+    """Set up logging so output goes to both console and a log file."""
+    os.makedirs("logs", exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=[
+            logging.StreamHandler(sys.stdout),
+            logging.FileHandler("logs/agent.log", encoding="utf-8"),
+        ],
+    )
+
+
+# ===========================================================
+# CONFIG CHECK
 # ===========================================================
 def check_config():
     """Validates that all required environment variables are set."""
@@ -617,58 +642,93 @@ def check_config():
         sys.exit(1)
 
 
-def main():
+def init_clients():
+    """Initialize and return all API clients."""
+    claude_client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+    gmaps_client = googlemaps.Client(key=GOOGLE_MAPS_API_KEY)
+    gmail_service, sheets_service = get_google_services()
+    return claude_client, gmaps_client, gmail_service, sheets_service
+
+
+def run_step(step, claude_client, gmaps_client, gmail_service, sheets_service):
+    """Run a specific step by name."""
+    if step == "search":
+        step_1_search_workshops(sheets_service, gmaps_client)
+    elif step == "email":
+        step_2_send_emails(gmail_service, sheets_service, claude_client)
+    elif step == "monitor":
+        step_3_monitor_replies(gmail_service, sheets_service, claude_client)
+    elif step == "all":
+        step_1_search_workshops(sheets_service, gmaps_client)
+        step_2_send_emails(gmail_service, sheets_service, claude_client)
+        step_3_monitor_replies(gmail_service, sheets_service, claude_client)
+
+
+# ===========================================================
+# ENTRY POINT
+# ===========================================================
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="Agente de talleres de furgonetas en España"
+    )
+    parser.add_argument(
+        "step",
+        nargs="?",
+        choices=["search", "email", "monitor", "all"],
+        help=(
+            "Paso a ejecutar: search (buscar talleres), email (enviar emails), "
+            "monitor (comprobar respuestas), all (todo). "
+            "Si se omite, se muestra el menú interactivo."
+        ),
+    )
+    args = parser.parse_args()
+
+    setup_logging()
+    check_config()
+
     print()
     print("=" * 55)
     print("  🚐 AGENTE DE TALLERES DE FURGONETAS — ESPAÑA")
     print("=" * 55)
 
-    check_config()
-
-    # Initialize all clients
     print("\n  Conectando con Google y Anthropic...")
     try:
-        claude_client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
-        gmaps_client = googlemaps.Client(key=GOOGLE_MAPS_API_KEY)
-        gmail_service, sheets_service = get_google_services()
+        claude_client, gmaps_client, gmail_service, sheets_service = init_clients()
         print("  ✅ Conexiones establecidas")
     except Exception as e:
         print(f"\n❌ Error al conectar: {e}")
         sys.exit(1)
 
-    print()
-    print("  ¿Qué quieres hacer?\n")
-    print("  1. Buscar talleres y añadirlos a la hoja         (Paso 1)")
-    print("  2. Enviar emails a los talleres encontrados      (Paso 2)")
-    print("  3. Comprobar respuestas y actualizar la hoja     (Paso 3)")
-    print("  4. Hacer todo de golpe                    (Pasos 1 + 2 + 3)")
-    print("  5. Salir")
-    print()
-
-    choice = input("  Elige una opción (1-5): ").strip()
-
-    if choice == "1":
-        step_1_search_workshops(sheets_service, gmaps_client)
-    elif choice == "2":
-        step_2_send_emails(gmail_service, sheets_service, claude_client)
-    elif choice == "3":
-        step_3_monitor_replies(gmail_service, sheets_service, claude_client)
-    elif choice == "4":
-        step_1_search_workshops(sheets_service, gmaps_client)
-        step_2_send_emails(gmail_service, sheets_service, claude_client)
-        step_3_monitor_replies(gmail_service, sheets_service, claude_client)
-    elif choice == "5":
-        print("\n  ¡Hasta luego!")
-        sys.exit(0)
+    if args.step:
+        # ── SERVER / HEADLESS MODE ──────────────────────────
+        # Called with a step argument: python agent.py monitor
+        # This is used by cron jobs and cloud schedulers.
+        print(f"\n  Modo servidor — ejecutando: {args.step}\n")
+        run_step(args.step, claude_client, gmaps_client, gmail_service, sheets_service)
     else:
-        print("\n  Opción no válida. Ejecuta el script de nuevo.")
-        sys.exit(1)
+        # ── INTERACTIVE MENU (local use) ────────────────────
+        print()
+        print("  ¿Qué quieres hacer?\n")
+        print("  1. Buscar talleres y añadirlos a la hoja         (Paso 1)")
+        print("  2. Enviar emails a los talleres encontrados      (Paso 2)")
+        print("  3. Comprobar respuestas y actualizar la hoja     (Paso 3)")
+        print("  4. Hacer todo de golpe                    (Pasos 1 + 2 + 3)")
+        print("  5. Salir")
+        print()
+
+        choice = input("  Elige una opción (1-5): ").strip()
+        step_map = {"1": "search", "2": "email", "3": "monitor", "4": "all"}
+
+        if choice == "5":
+            print("\n  ¡Hasta luego!")
+            sys.exit(0)
+        elif choice in step_map:
+            run_step(step_map[choice], claude_client, gmaps_client, gmail_service, sheets_service)
+        else:
+            print("\n  Opción no válida. Ejecuta el script de nuevo.")
+            sys.exit(1)
 
     print()
     print("  ✅ ¡Listo! Revisa tu Google Sheet para ver los resultados.")
     print(f"  📊 Hoja: https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}")
     print()
-
-
-if __name__ == "__main__":
-    main()
