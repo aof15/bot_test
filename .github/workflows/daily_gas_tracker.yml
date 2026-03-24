@@ -1,0 +1,42 @@
+name: Daily Spain Gas Price Tracker
+
+on:
+  schedule:
+    # Runs every day at 08:05 Madrid time (UTC+1/+2 depending on DST)
+    # Using 07:05 UTC to cover both winter (UTC+1) and summer (UTC+2) time
+    - cron: '5 7 * * *'
+  workflow_dispatch: # Allow manual trigger from GitHub Actions UI
+
+jobs:
+  update-gas-prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install requests google-api-python-client google-auth python-dotenv
+
+      - name: Fetch gas prices and update Google Sheet
+        env:
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+        run: |
+          python gas_tracker/gas_tracker.py
+
+      - name: Save Spreadsheet ID (first run)
+        if: always()
+        run: |
+          if [ -f spreadsheet_id.txt ]; then
+            echo "SPREADSHEET_ID=$(cat spreadsheet_id.txt)" >> $GITHUB_STEP_SUMMARY
+            echo "📊 Spreadsheet: https://docs.google.com/spreadsheets/d/$(cat spreadsheet_id.txt)" >> $GITHUB_STEP_SUMMARY
+          fi
