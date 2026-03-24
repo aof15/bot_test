@@ -11,10 +11,10 @@ Sends a personalized Slack DM to each user, replacing XX with their number.
 SETUP:
   1. pip install -r requirements.txt
   2. Create a Slack app at https://api.slack.com/apps
-     - Add Bot Token Scopes: users:read, users:read.email, chat:write, im:write
+     - Add User Token Scopes: users:read, users:read.email, chat:write, im:write
      - Install the app to your workspace
-     - Copy the Bot OAuth Token (xoxb-...)
-  3. Copy .env.example to .env and set SLACK_BOT_TOKEN and EXCEL_FILE
+     - Copy the User OAuth Token (xoxp-...)
+  3. Copy .env.example to .env and set SLACK_USER_TOKEN and EXCEL_FILE
 
 USAGE:
   python slack_bot.py                    # uses EXCEL_FILE from .env
@@ -37,7 +37,7 @@ from slack_sdk.errors import SlackApiError
 # ===========================================================
 # CONFIGURATION
 # ===========================================================
-SLACK_BOT_TOKEN = os.environ.get("SLACK_BOT_TOKEN", "")
+SLACK_USER_TOKEN = os.environ.get("SLACK_USER_TOKEN", "")
 
 MESSAGE_TEMPLATE = (
     "Buenas tardes! Por favor, recuerda rellenar lo que podrías conseguir de SeSo "
@@ -104,8 +104,8 @@ def send_message(client, channel_id, text):
 # MAIN
 # ===========================================================
 def run(excel_path, dry_run=False):
-    if not SLACK_BOT_TOKEN:
-        print("ERROR: SLACK_BOT_TOKEN is not set. Add it to your .env file.")
+    if not SLACK_USER_TOKEN:
+        print("ERROR: SLACK_USER_TOKEN is not set. Add it to your .env file.")
         sys.exit(1)
 
     if not os.path.exists(excel_path):
@@ -124,7 +124,7 @@ def run(excel_path, dry_run=False):
             print(f"  Message: {msg}\n")
         return
 
-    client = WebClient(token=SLACK_BOT_TOKEN)
+    client = WebClient(token=SLACK_USER_TOKEN)
 
     sent = 0
     failed = 0
