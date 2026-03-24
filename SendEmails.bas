@@ -88,7 +88,7 @@ Sub SendSeSoEmails()
             .To = recipientEmail
             .Subject = emailSubject
             .Body = emailBody
-            .Send
+            .Display
         End With
 
         Set outlookMail = Nothing
